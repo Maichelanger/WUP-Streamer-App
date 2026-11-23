@@ -1,13 +1,123 @@
-# wup-stream
+# WARNING
 
-Stream to a Wii U GamePad over Wi-Fi, without a Wii U. The GamePad shows video, plays sound and sends its
-controls back; your program makes the pictures and sound with **libwupstream**.
+This program was made with Claude. If you're not comfortable with that, **do not use this program**.
 
-- `pad/` runs on the GamePad: **WUP Stream**, an app for the Homebrew Menu ([wup-homebrew](https://github.com/ravensclawx/wup-homebrew)),
-  built with [libwup](https://github.com/ravensclawx/wup-homebrew/tree/main/libwup): the receiver that feeds the GamePad's own H.264
-  decoder and speaker and sends the controls back. The GamePad joins Wi-Fi in the Homebrew Menu's settings.
-- `host/` is libwupstream for macOS, Linux and Windows: x264, patched for the GamePad's decoder, inside one
-  static library.
+# WUP Streamer
+
+Use a Wii U GamePad as a mirrored screen and a controller for a Windows PC, over Wi-Fi and without a Wii U.
+
+**wupscreen** streams a monitor to the GamePad (with sound and the mouse cursor), turns the GamePad's buttons and
+sticks into a virtual Xbox 360 controller, serves its gyroscope and accelerometer to emulators (CemuhookUDP/DSU), and can
+use its touch screen as a mouse.
+
+This is a fork of [wup-stream](https://github.com/ravensclawx/wup-stream) by ravensclawx, who made the base libraries:
+the GamePad-side app, and **libwupstream**, the library that encodes pictures for the GamePad's own H.264 decoder
+and talks to it. `host/app/` (wupscreen) is what this fork adds. Everything is GPL-3.0-or-later, as upstream.
+
+## What it does
+
+| | |
+|---|---|
+| **Video** | One monitor, letterboxed to the GamePad's 854x480, 59.94 frames a second. The mouse cursor is drawn on it (Desktop Duplication frames don't have one). |
+| **Sound** | Whatever the PC plays on its default output device (WASAPI loopback), on the GamePad's speaker. The PC keeps playing it too. |
+| **Controller** | A virtual Xbox 360 controller (ViGEmBus): D-pad, sticks and clicks, A/B/X/Y, L/R as bumpers, ZL/ZR as triggers, +/- as Start/Back, HOME as Guide. A game's rumble drives the GamePad's motor. |
+| **Motion** | A DSU server on `127.0.0.1:26760`: gyroscope, accelerometer, touch, battery and buttons. Add it as a server in an emulator's motion settings. |
+| **Touch as a mouse** | The **TV button** switches it on and off. Touch = left button (drag works). Other hand: **ZL** while touching = right click, **L** while dragging = scroll. `hand = left` mirrors it (ZR, R). |
+| **Quit** | HOME + MINUS on the GamePad. |
+
+## Requirements
+
+- A Wii U GamePad with firmware 7677 (Nintendo's last) running the **WUP Stream** app from the Homebrew Menu, on the same
+  network as the PC (see "The GamePad side").
+- Windows 10 or later.
+- [ViGEmBus](https://github.com/nefarius/ViGEmBus), the virtual controller driver (the project is retired; its last
+  release still installs). Without it wupscreen still streams, but without the controller.
+- To build: [MSYS2](https://www.msys2.org) (UCRT64 shell).
+
+## Build
+
+In an **MSYS2 UCRT64** shell:
+
+```sh
+pacman -S --needed mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-nasm make git
+git clone --recurse-submodules https://github.com/Maichelanger/WUP-Streamer-App.git
+cd <the folder>
+sh build.sh                       # -> build/host/wupscreen.exe
+```
+
+The first build clones and patches x264 (needs internet) and takes a few minutes. The program is linked statically: the
+`.exe` runs from Explorer too.
+
+## Run
+
+Open **WUP Stream** on the GamePad ("Waiting for a Stream"), then run `build/host/wupscreen.exe`. It finds the GamePad
+by itself. On the first run it writes `wupscreen.ini` next to the `.exe`.
+
+Options: `--pad IP` (a GamePad's address), `--mouse` (touch mouse on from the start), `--motion-debug` (print the raw
+accelerometer and gyroscope), `--gyro-cal DEGREES` (hold ZR while turning the GamePad exactly that much around one axis,
+release: prints the gyroscope's scale).
+
+### Settings: `wupscreen.ini`
+
+| Key | Default | |
+|---|---|---|
+| `pad_ip` | empty | A GamePad's address; empty = the first one found. |
+| `hand` | `right` | The hand that touches. `right`: L scrolls, ZL right-clicks. `left`: R and ZR. |
+| `touch_mouse` | `off` | Start with the touch mouse on. |
+| `monitor` | `0` | Which output of the graphics card to stream (0, 1, ...). |
+| `audio` | `on` | Send the PC's sound. |
+| `positional_abxy` | `on` | Xbox layout by position (Wii U A, the right button, becomes Xbox B). `off`: by letter. |
+| `stick_deadzone` | `0.08` | 0 to 0.5. |
+| `cursor_size` | `1.6` | The mouse cursor's size on the GamePad. |
+| `scroll_speed` | `6` | Scrolling with L held. |
+| `encoder` | `intra-refresh=1:keyint=20` | x264 options (see "The picture"). |
+| `crf`, `kbps` | library's: 18, 10000 | Quality, and the most data per second. |
+
+Environment variables `WUPSTREAM_X264`, `WUPSTREAM_CRF`, `WUPSTREAM_KBPS` (and `WUPSTREAM_DEBUG`, `WUPSTREAM_DROP`,
+`WUPSTREAM_DUMP`, see `host/wupstream.h`) override the file.
+
+### Emulators
+
+Add a DSU (CemuhookUDP) server at `127.0.0.1:26760` in the emulator's motion settings; the Xbox 360 controller shows up
+by itself. The gyroscope's scale was measured on a real GamePad and the axes were tuned with Lichii; another emulator
+that expects different axes may need `ACCEL_SRC/SIGN` and `GYRO_SRC/SIGN` changed at the top of the DSU section of
+`host/app/main.cpp`. While the touch mouse is on, the DSU touch is paused.
+
+### The picture
+
+The GamePad's decoder drifts: a mistake in one frame carries into the next ones until a keyframe, which looks like
+"datamoshing" when there is a lot of movement. Keyframes clear it, but cost a roll at the top of the picture and a very
+large frame. The default (`intra-refresh=1:keyint=20`) refreshes a strip of the picture in every frame instead and clears
+the mistakes within 20 frames, without either. This was tested on one GamePad with several settings; neither the
+quantizer, adaptive quantization, the bitrate cap nor the length of motion vectors changed the drifting.
+`encoder = intra-refresh=0:keyint=infinite` is the library's old behaviour.
+
+### Limits
+
+- Capturing uses Windows' Desktop Duplication: exclusive-fullscreen games, protected video and the UAC prompt can come out
+  black. Borderless windowed works.
+- A normal program can't send the mouse to elevated (administrator) windows; run wupscreen as administrator for that.
+- One GamePad, one monitor. The microphone, camera, NFC and infrared are not used (libwupstream has the microphone).
+- Only tested on the author's GamePad and PC, with Lichii.
+
+### When the picture glitches
+
+`python3 tools/padwatch.py` shows the GamePad's own log, every 5 seconds: what changed in `keyframes`, `lost` and `resent`
+(Wi-Fi dropped packets), `stalls` (the decoder ran dry: a frame came late), `full`, and the pad's slowest loop in
+`gap-ms`. Use 5 GHz Wi-Fi, or a wire for the PC. `tools/drcverify.py` checks that a stream from the patched x264 is valid
+for the GamePad's decoder, in software; it is for changes to `host/x264-drh-mode.patch`.
+
+## How wupscreen works
+
+A few threads around libwupstream. The main loop hands it one picture per GamePad refresh (the library paces it to the
+screen) and one refresh's worth of sound. A capture thread turns Desktop Duplication frames into the letterboxed picture
+and draws the cursor. An input thread handles the GamePad's reports as they come, about 180 a second: the Xbox 360
+controller, the DSU server, the touch mouse, and a learned zero point for the gyroscope. A sound thread records the PC's
+output, resamples it to 48 kHz and keeps a small buffer, nudging its rate to follow the GamePad's clock. A small thread
+answers the emulators' DSU requests.
+
+Layout: `host/app/main.cpp` (wupscreen), `host/wupstream.c` and `.h` (libwupstream), `host/x264-drh-mode.patch`, `pad/` (the
+GamePad's app), `third_party/ViGEmClient` (a git submodule, MIT), `tools/`, `build.sh`.
 
 ## Using libwupstream
 
@@ -24,12 +134,8 @@ while (wupstream_input(pad, &in) == 0) {            /* buttons, sticks, touch, m
 wupstream_close(pad);
 ```
 
-Build with `sh host/build.sh` (macOS, Linux, or Windows in an MSYS2 UCRT64 shell). It writes
-`build/host/libwupstream.a` and `build/host/sketch`, the example in `host/examples/sketch.c`. The GamePad and the
-computer must be on the same network.
-
-The examples in `host/examples`: `sketch.c` (draw on the GamePad with your finger: touch, buttons, sound, rumble),
-`pipe.c` (video from ffmpeg).
+`build.sh` builds `build/host/libwupstream.a` on the way (x264 with the GamePad patch and `wupstream.c`). Link it with
+`-lm -lpthread` (and on Windows `-lws2_32 -lwinmm`). The GamePad and the computer must be on the same network.
 
 What a program gets: the picture and sound out; buttons, both sticks (and their clicks), the touch screen, the
 accelerometer and gyroscope, the volume slider, the battery (percent, charging, plugged in) and the microphone
@@ -55,20 +161,8 @@ python3 ../wup-homebrew/libwup/tools/wuplink.py build/apps/wup_stream.wup   # pr
 ```
 
 Open it from the Homebrew Menu ("Waiting for a Stream"), then start a program here. Only GamePad firmware 7677
-(Nintendo's last) is supported. (The first pad side, a firmware of its own with a text menu and its own network stack,
-is in this repository's history.)
-
-## Examples
-
-`host/examples`: `sketch.c` (draw on the GamePad with your finger: touch, buttons, sound, rumble) and `pipe.c` (video
-from ffmpeg).
-
-## Testing
-
-`tools/stress.py` plays hard video sources on the GamePad (still, moving bars, scene cuts, noise...) and prints the
-pad's own counters for each: frames, keyframes, frames lost, packets sent again, decoder stalls. `WUPSTREAM_DROP=100`
-makes the library lose 1 packet in 100 on purpose. The pad also broadcasts a log line every 5 seconds while a stream
-runs (UDP port 28803).
+(Nintendo's last) is supported. The GamePad joins Wi-Fi in the Homebrew Menu's settings. The pad also broadcasts a log
+line every 5 seconds while a stream runs (UDP port 28803).
 
 ## How it works
 
@@ -101,6 +195,12 @@ again, so a loss does not cost a keyframe.
 
 The full details are in `pad/stream/stream.c`.
 
-## Licence
+## Credits and licence
 
-GPL-3.0-or-later ([LICENSE](LICENSE)), as [wup-homebrew](https://github.com/ravensclawx/wup-homebrew). libwupstream links x264 (GPL-2.0-or-later).
+- The GamePad-side app, libwupstream, the x264 patch and the protocol: [ravensclawx](https://github.com/ravensclawx), in
+  [wup-stream](https://github.com/ravensclawx/wup-stream) and [wup-homebrew](https://github.com/ravensclawx/wup-homebrew).
+- wupscreen (`host/app/`), `build.sh` and `tools/padwatch.py`: this fork.
+- [x264](https://www.videolan.org/developers/x264.html) (GPL-2.0-or-later), fetched and patched by `build.sh`;
+  [ViGEmClient](https://github.com/nefarius/ViGEmClient) by Nefarius (MIT), a submodule.
+
+GPL-3.0-or-later ([LICENSE](LICENSE)), as wup-homebrew. libwupstream links x264 (GPL-2.0-or-later).
