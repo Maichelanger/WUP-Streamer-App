@@ -4,15 +4,16 @@ This program was made with Claude. If you're not comfortable with that, **do not
 
 # WUP Streamer
 
-Use a Wii U GamePad as a mirrored screen and a controller for a Windows PC, over Wi-Fi and without a Wii U.
+Use a Wii U GamePad as a second screen and a controller for a Windows PC, over Wi-Fi, without a Wii U.
 
 **wupscreen** streams a monitor to the GamePad (with sound and the mouse cursor), turns the GamePad's buttons and
 sticks into a virtual Xbox 360 controller, serves its gyroscope and accelerometer to emulators (CemuhookUDP/DSU), and can
 use its touch screen as a mouse.
 
-This is a fork of [wup-stream](https://github.com/ravensclawx/wup-stream) by ravensclawx, who made the base libraries:
+This is a fork of wup-stream by ravensclawx (its original repository has since been removed), which made the hard part:
 the GamePad-side app, and **libwupstream**, the library that encodes pictures for the GamePad's own H.264 decoder
-and talks to it. `host/app/` (wupscreen) is what this fork adds. Everything is GPL-3.0-or-later, as upstream.
+and talks to it. The current GamePad app and library (for the new Homebrew Menu) come from
+[wozt/wup-stream](https://github.com/wozt/wup-stream). `host/app/` (wupscreen) is what this fork adds. Everything is GPL-3.0-or-later, as upstream.
 
 ## What it does
 
@@ -23,12 +24,12 @@ and talks to it. `host/app/` (wupscreen) is what this fork adds. Everything is G
 | **Controller** | A virtual Xbox 360 controller (ViGEmBus): D-pad, sticks and clicks, A/B/X/Y, L/R as bumpers, ZL/ZR as triggers, +/- as Start/Back, HOME as Guide. A game's rumble drives the GamePad's motor. |
 | **Motion** | A DSU server on `127.0.0.1:26760`: gyroscope, accelerometer, touch, battery and buttons. Add it as a server in an emulator's motion settings. |
 | **Touch as a mouse** | The **TV button** switches it on and off. Touch = left button (drag works). Other hand: **ZL** while touching = right click, **L** while dragging = scroll. `hand = left` mirrors it (ZR, R). |
-| **Quit** | HOME + MINUS on the GamePad. |
+| **Quit** | HOME + MINUS on the GamePad, or hold HOME + B for 2 seconds (the GamePad app's own quit, which also works mid-stream). |
 
 ## Requirements
 
-- A Wii U GamePad with firmware 7677 (Nintendo's last) running the **WUP Stream** app from the Homebrew Menu, on the same
-  network as the PC (see "The GamePad side").
+- A Wii U GamePad with firmware 7677 (Nintendo's last) running **WUP Stream 2.0.0 or later** from the current Homebrew
+  Menu (version 2), on the same network as the PC (see "The GamePad side"). WUP Stream 1.x only runs on the older menu.
 - Windows 10 or later.
 - [ViGEmBus](https://github.com/nefarius/ViGEmBus), the virtual controller driver (the project is retired; its last
   release still installs). Without it wupscreen still streams, but without the controller.
@@ -40,7 +41,7 @@ In an **MSYS2 UCRT64** shell:
 
 ```sh
 pacman -S --needed mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-nasm make git
-git clone --recurse-submodules https://github.com/Maichelanger/WUP-Streamer-App.git
+git clone --recurse-submodules <this repository's URL>
 cd <the folder>
 sh build.sh                       # -> build/host/wupscreen.exe
 ```
@@ -97,7 +98,7 @@ quantizer, adaptive quantization, the bitrate cap nor the length of motion vecto
 - Capturing uses Windows' Desktop Duplication: exclusive-fullscreen games, protected video and the UAC prompt can come out
   black. Borderless windowed works.
 - A normal program can't send the mouse to elevated (administrator) windows; run wupscreen as administrator for that.
-- One GamePad, one monitor. The microphone, camera, NFC and infrared are not used (libwupstream has the microphone).
+- One GamePad, one monitor. The microphone, camera, NFC and infrared are not used (libwupstream has the microphone and the camera).
 - Only tested on the author's GamePad and PC, with Lichii.
 
 ### When the picture glitches
@@ -138,9 +139,9 @@ wupstream_close(pad);
 `-lm -lpthread` (and on Windows `-lws2_32 -lwinmm`). The GamePad and the computer must be on the same network.
 
 What a program gets: the picture and sound out; buttons, both sticks (and their clicks), the touch screen, the
-accelerometer and gyroscope, the volume slider, the battery (percent, charging, plugged in) and the microphone
-(`wupstream_mic`: 16-bit mono, 48 kHz) in; the rumble motor (`wupstream_rumble`) and the screen's brightness
-(`wupstream_backlight`, 1..6, or 0 = off) out. Several GamePads: one `wupstream_open` each. Not there: camera, NFC, infrared.
+accelerometer and gyroscope, the volume slider, the battery (percent, charging, plugged in) the microphone
+(`wupstream_mic`: 16-bit mono, 48 kHz) and the camera (`wupstream_camera`: 640x480 H.264) in; the rumble motor (`wupstream_rumble`) and the screen's brightness
+(`wupstream_backlight`, 1..6, or 0 = off) out. Several GamePads: one `wupstream_open` each. Not there: NFC, infrared.
 
 Brightness: six levels, the pad's own table (its EEPROM; the Wii U's five levels are the first five, or with its
 brighter mode the top two move one up). A program's level lasts while it streams; `keep` makes it wupstream's own level (kept in wupstream's
@@ -152,8 +153,14 @@ between. libwupstream contains x264 (GPL): programs that link it must be GPL-com
 
 ## The GamePad side
 
-WUP Stream is an app like any other for the Homebrew Menu. With [libwup](https://github.com/ravensclawx/wup-homebrew/tree/main/libwup) (wup-homebrew) checked out next
-to this folder:
+`pad/` is **WUP Stream**, the app that runs on the GamePad under the Homebrew Menu. This repository's copy is version
+2.0.0, for Homebrew Menu 2. WUP Stream 1.x was built for the previous menu: Homebrew Menu 2 says "this app was made for a
+previous version" and refuses to run it. (Version 2 hands frames to libwup's video driver, where 1.x wrote to the decoder's
+hardware directly.)
+
+- **Install or update:** from the Homebrew Menu's App Store (the upstream README's way), if it still lists WUP Stream.
+- **Build it yourself:** with [libwup](https://github.com/ravensclawx/wup-homebrew/tree/main/libwup) (wup-homebrew 2)
+  checked out next to this folder:
 
 ```
 python3 ../wup-homebrew/libwup/tools/wupbuild.py pad                       # -> build/apps/wup_stream.wup
@@ -161,8 +168,9 @@ python3 ../wup-homebrew/libwup/tools/wuplink.py build/apps/wup_stream.wup   # pr
 ```
 
 Open it from the Homebrew Menu ("Waiting for a Stream"), then start a program here. Only GamePad firmware 7677
-(Nintendo's last) is supported. The GamePad joins Wi-Fi in the Homebrew Menu's settings. The pad also broadcasts a log
-line every 5 seconds while a stream runs (UDP port 28803).
+(Nintendo's last) is supported. The GamePad joins Wi-Fi in the Homebrew Menu's settings. While WUP Stream runs, hold
+**HOME + B for 2 seconds** to quit to the Homebrew Menu, even during a stream; while it is only waiting, **B** alone quits.
+The pad also broadcasts a log line every 5 seconds while a stream runs (UDP port 28803, read by `tools/padwatch.py`).
 
 ## How it works
 
@@ -197,8 +205,11 @@ The full details are in `pad/stream/stream.c`.
 
 ## Credits and licence
 
-- The GamePad-side app, libwupstream, the x264 patch and the protocol: [ravensclawx](https://github.com/ravensclawx), in
-  [wup-stream](https://github.com/ravensclawx/wup-stream) and [wup-homebrew](https://github.com/ravensclawx/wup-homebrew).
+- The original GamePad-side app, libwupstream, the x264 patch and the protocol: ravensclawx, in wup-stream (the original
+  repository has been removed) and [wup-homebrew](https://github.com/ravensclawx/wup-homebrew), the Homebrew Menu and the
+  libwup SDK the GamePad app is built with.
+- The updated GamePad app (2.0.0, for the new Homebrew Menu) and libwupstream with camera support in `pad/` and
+  `host/wupstream.*`: taken from [wozt/wup-stream](https://github.com/wozt/wup-stream).
 - wupscreen (`host/app/`), `build.sh` and `tools/padwatch.py`: this fork.
 - [x264](https://www.videolan.org/developers/x264.html) (GPL-2.0-or-later), fetched and patched by `build.sh`;
   [ViGEmClient](https://github.com/nefarius/ViGEmClient) by Nefarius (MIT), a submodule.
